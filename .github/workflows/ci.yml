@@ -119,11 +119,12 @@ jobs:
           - nombre: Linux x86_64
             os: ubuntu-22.04
             triple: x86_64-unknown-linux-gnu
-          # Un solo instalador para cualquier Mac. Se construye en un runner
-          # Apple Silicon porque los Intel de GitHub estan siendo retirados y
-          # llevan horas sin arrancar.
+          # Un solo instalador para cualquier Mac (lipo une los dos targets).
+          # En un runner Intel: macos-14 fue retirado y los arm64 de GitHub se
+          # quedan sin asignar por capacidad (dic-2026, 15 min en cola y
+          # cancelado). Rust compila aarch64 igual desde Intel.
           - nombre: macOS (Intel y Apple Silicon)
-            os: macos-15
+            os: macos-15-intel
             triple: universal-apple-darwin
             targets: aarch64-apple-darwin,x86_64-apple-darwin
           - nombre: Windows x86_64
