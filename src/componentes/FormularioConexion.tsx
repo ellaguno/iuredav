@@ -52,6 +52,8 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
   const [totpCode, setTotpCode] = useState("");
   const [conectando, setConectando] = useState(false);
   const [conectado, setConectado] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const [probando, setProbando] = useState(false);
   const [caps, setCaps] = useState<Capacidades | null>(null);
@@ -69,13 +71,33 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
   }, [idioma]);
 
   useEffect(() => {
-    // Si otra app de Iurefficient (IureTranscribe, iureditor, IureOCR) ya inició
-    // sesión en este equipo, se parte de esa instancia y correo: solo falta la contraseña.
+    // Si otra app de Iurefficient (IureDesk, IureTranscribe, iureditor, IureOCR) ya
+    // inició sesión en este equipo, se parte de esa instancia y correo y, si su sesión
+    // sigue viva en el llavero, se obtiene el acceso sin pedir la contraseña.
+    let vivo = true;
     api.cuentaActiva().then((c) => {
-      if (!c) return;
+      if (!c || !vivo) return;
       setUrl((u) => u || c.dominio);
       setUsuario((v) => v || c.correo);
-    }).catch(() => {});
+      setBuscando(true);
+      return api.sesionCompartida().then((s) => {
+        if (!s || !vivo) return;
+        setUrl(s.dominio);
+        setUsuario(s.correo);
+        setPassword(s.passwordApp);
+        setConectado(
+          (s.app ? t("form.compartida", { app: s.app }) : t("form.compartidaSinApp")) +
+            (s.nombre ? t("form.sesionComo", { nombre: s.nombre }) : "") +
+            (s.reutilizada ? t("form.reutilizada") : t("form.creada")),
+        );
+        void probar(s.dominio, s.correo, s.passwordApp);
+      });
+    }).catch((e) => {
+      if (vivo) setAviso(t("form.compartidaError", { error: String(e) }));
+    }).finally(() => {
+      if (vivo) setBuscando(false);
+    });
+    return () => { vivo = false; };
   }, []);
 
   const preset = presets.find((p) => p.id === presetId);
@@ -113,13 +135,13 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
     }
   }
 
-  async function probar() {
+  async function probar(u = url.trim(), c = usuario.trim(), p = password) {
     setProbando(true);
     setError(null);
     setCaps(null);
     try {
       // Solo la fase de lectura: no deja rastro en el servidor.
-      setCaps(await api.probar(url.trim(), usuario.trim(), password, false, presetId));
+      setCaps(await api.probar(u, c, p, false, presetId));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -244,6 +266,8 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
               >
                 {conectando ? t("form.conectando") : totpToken ? t("form.verificar") : t("form.conectar")}
               </button>
+              {buscando && <div className="pista" style={{ marginTop: 6 }}>{t("form.compartidaBuscando")}</div>}
+              {aviso && !conectado && <div className="pista" style={{ marginTop: 6 }}>{aviso}</div>}
               {conectado && <div className="pista" style={{ marginTop: 6 }}>✓ {conectado}</div>}
             </div>
           ) : (
@@ -283,7 +307,7 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
         <div className="acciones">
           <button className="btn" onClick={onCancelar}>{t("form.cancelar")}</button>
           <span className="crece" />
-          <button className="btn" onClick={probar} disabled={!completo || probando}>
+          <button className="btn" onClick={() => void probar()} disabled={!completo || probando}>
             {probando ? t("form.comprobando") : t("form.probar")}
           </button>
           <button className="btn principal" onClick={guardar} disabled={!completo || guardando}>

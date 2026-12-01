@@ -18,6 +18,21 @@ proceso se detiene antes de construir nada.
 
 ## [Sin publicar]
 
+## [0.9.1] — 2026-12-01
+
+### Añadido
+
+- **Conexión sin contraseña si otra app ya entró.** Si IureDesk, IureTranscribe,
+  iureditor o IureOCR iniciaron sesión en Iurefficient en este equipo, la nueva
+  conexión ya no pide la contraseña de la cuenta: retoma la sesión compartida del
+  llavero, reutiliza la contraseña de aplicación WebDAV que haya o crea una a
+  nombre del equipo, y prueba la conexión sola. Basta pulsar «Guardar». Antes
+  solo se rellenaban el dominio y el correo.
+
+### Cambiado
+
+- Conector `iurefficient-connect` 0.9.1 (antes 0.7.1).
+
 ## [0.9.0] — 2026-12-01
 
 ### Añadido

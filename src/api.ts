@@ -126,6 +126,15 @@ export interface ResultadoLogin {
   reutilizada: boolean;
 }
 
+export interface SesionCompartida {
+  dominio: string;
+  correo: string;
+  app: string;
+  passwordApp: string;
+  nombre: string | null;
+  reutilizada: boolean;
+}
+
 export const api = {
   listar: () => invoke<Conexion[]>("listar_conexiones"),
 
@@ -139,6 +148,13 @@ export const api = {
 
   /** Dominio y correo con los que otra app de Iurefficient ya inició sesión en este equipo. */
   cuentaActiva: () => invoke<{ dominio: string; correo: string } | null>("cuenta_activa"),
+
+  /**
+   * Acceso sin pedir contraseña si otra app de Iurefficient (IureDesk,
+   * IureTranscribe…) ya inició sesión en este equipo: reutiliza la contraseña de
+   * aplicación del llavero o crea una con la sesión compartida. `null` si no hay.
+   */
+  sesionCompartida: () => invoke<SesionCompartida | null>("sesion_compartida"),
 
   probar: (url: string, usuario: string, password: string, escritura: boolean, preset: string) =>
     invoke<Capacidades>("probar", { url, usuario, password, escritura, preset }),

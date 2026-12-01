@@ -125,6 +125,75 @@ pub fn cuenta_activa() -> Option<(String, String)> {
     iurefficient_connect::account::active().map(|a| (a.domain, a.email))
 }
 
+/// Acceso obtenido de la sesion que otra app de la suite (IureDesk, IureTranscribe,
+/// iureditor, IureOCR) dejo en este equipo, sin pedir la contrasena de la cuenta.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SesionCompartida {
+    pub dominio: String,
+    pub correo: String,
+    /// App que inicio sesion (vacio si la cuenta activa la escribio una version antigua).
+    pub app: String,
+    pub password_app: String,
+    pub nombre: Option<String>,
+    /// `true` si la contrasena de aplicacion ya estaba en el llavero.
+    pub reutilizada: bool,
+}
+
+/// Tiempo maximo para retomar la sesion compartida (renovar + `me`).
+const ESPERA_SESION: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Contrasena de aplicacion WebDAV a partir de la cuenta activa de la suite.
+///
+/// Si el llavero ya tiene una para esa cuenta, se usa. Si no, se retoma la sesion
+/// compartida (cookies del llavero) y se crea una a nombre de este equipo. `Ok(None)`
+/// si ninguna app inicio sesion o su sesion ya no vale: hay que pedir la contrasena.
+pub async fn sesion_compartida() -> Result<Option<SesionCompartida>> {
+    let Some(activa) = iurefficient_connect::account::active() else {
+        return Ok(None);
+    };
+    let cuenta = activa.account()?;
+    let guardada = secrets::leer(&cuenta, secrets::Kind::WebDav)
+        .ok()
+        .flatten()
+        .filter(|p| !p.trim().is_empty());
+    // Una sesion caducada o sin red no es un error aqui: se cae al formulario.
+    let restaurada = match tokio::time::timeout(
+        ESPERA_SESION,
+        Session::restore_shared(cuenta.clone(), &agente()),
+    )
+    .await
+    {
+        Ok(Ok(r)) => r,
+        _ => None,
+    };
+    let nombre = restaurada.as_ref().and_then(|(_, u)| nombre_de(u));
+    let (password_app, reutilizada) = match (guardada, restaurada) {
+        (Some(p), _) => (p, true),
+        (None, Some((sesion, _))) => {
+            let creada = api::create_webdav_token(&sesion, &etiqueta_equipo(), None)
+                .await
+                .with_context(|| {
+                    pick(
+                        "couldn't create the app password",
+                        "no se pudo crear la contrasena de aplicacion",
+                    )
+                })?;
+            let _ = secrets::guardar(&cuenta, secrets::Kind::WebDav, &creada.secret);
+            (creada.secret, false)
+        }
+        (None, None) => return Ok(None),
+    };
+    Ok(Some(SesionCompartida {
+        dominio: activa.domain,
+        correo: activa.email,
+        app: activa.app,
+        password_app,
+        nombre,
+        reutilizada,
+    }))
+}
+
 fn nombre_de(u: &iurefficient_connect::rest::User) -> Option<String> {
     u.name
         .clone()

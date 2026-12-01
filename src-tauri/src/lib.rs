@@ -210,6 +210,13 @@ fn cuenta_activa() -> Option<CuentaActiva> {
     iuredav_core::cuenta::cuenta_activa().map(|(dominio, correo)| CuentaActiva { dominio, correo })
 }
 
+/// Acceso WebDAV sin pedir contrasena si otra app de la suite (IureDesk,
+/// IureTranscribe…) ya inicio sesion en este equipo; `None` si hay que pedirla.
+#[tauri::command]
+async fn sesion_compartida() -> Resp<Option<iuredav_core::cuenta::SesionCompartida>> {
+    iuredav_core::cuenta::sesion_compartida().await.map_err(texto)
+}
+
 #[derive(Serialize)]
 struct CuentaActiva {
     dominio: String,
@@ -1111,6 +1118,7 @@ pub fn run() {
             guardar_conexion,
             iniciar_sesion,
             cuenta_activa,
+            sesion_compartida,
             olvidar_conexion,
             montar,
             desmontar,
