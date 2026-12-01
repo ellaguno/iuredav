@@ -18,6 +18,38 @@ proceso se detiene antes de construir nada.
 
 ## [Sin publicar]
 
+## [0.9.0] — 2026-12-01
+
+### Añadido
+
+- **Comprobación por contenido con Iurefficient.** La sonda pregunta además por
+  `oc:checksums` y `oc:permissions` (el vocabulario de ownCloud). Si el servidor
+  los contesta, rclone se configura con `vendor: owncloud`: comprueba cada subida
+  por su suma de verificación y manda la fecha en `X-OC-Mtime`. Contra un servidor
+  que no los habla se sigue usando `other`; no se supone nada que la sonda no vio.
+- **El motivo del servidor llega al aviso.** Cuando el servidor rechaza un
+  archivo y dice por qué —un nombre que no puede guardar tal cual, un tipo no
+  permitido—, el aviso muestra su mensaje («Renómbralo sin : * ?…») en vez de
+  «se reintentará». rclone copia la página HTML del error en varias líneas de su
+  log; ahora se juntan antes de traducirlas.
+
+### Corregido
+
+- **El diagnóstico de escritura contra Iurefficient.** El archivo de prueba se
+  llamaba `General/.iuredav-selftest.txt`; con Iurefficient 4.125.1, que rechaza
+  los nombres que no puede guardar tal cual, la sonda concluía «no acepta PUT» y
+  montaba en solo lectura. Antes de esa versión el servidor lo guardaba sin el
+  punto, así que cada diagnóstico creaba otro documento en vez de una versión.
+  Ahora es `General/iuredav-selftest.txt`, el mismo nombre que ya quedó en esos
+  servidores: la siguiente sonda escribe una versión de él. **Quien tenga un
+  perfil de Iurefficient debe volver a ejecutar el diagnóstico** para pasar a
+  modo edición y a `vendor: owncloud`.
+- **Un mismo aviso ya no se repite cada pocos segundos.** La caché de escritura
+  reintenta una subida fallida sin fin; el aviso del mismo archivo sale una vez
+  cada 10 minutos.
+- La ruta de un aviso ya no se corta en un nombre con dos puntos
+  («Plan: 2027.md»).
+
 ## [0.8.2] — 2026-10-21
 
 ### Cambiado
