@@ -29,7 +29,16 @@ from pathlib import Path
 VERSION = "1.75.1"
 # Nombre propio para no colisionar con el rclone del sistema al instalar.
 NOMBRE = "iuredav-rclone"
-BASE = f"https://downloads.rclone.org/v{VERSION}"
+# Dos origenes del MISMO zip. El primero es el oficial; el segundo, las releases
+# de GitHub de rclone, que publican los mismos archivos. Hacen falta los dos: el
+# 1-dic-2026 downloads.rclone.org empezo a contestar 403 al User-Agent por
+# omision de Python, y todos los builds de la release se cayeron en este paso.
+ORIGENES = [
+    f"https://downloads.rclone.org/v{VERSION}",
+    f"https://github.com/rclone/rclone/releases/download/v{VERSION}",
+]
+# Nombre propio y no el de urllib, que es el que el sitio de rclone bloquea.
+USER_AGENT = "iuredav-build (+https://github.com/ellaguno/iuredav)"
 DESTINO = Path(__file__).resolve().parent.parent / "src-tauri" / "binaries"
 
 # triple de Rust -> (nombre del zip de rclone, sufijo del ejecutable)
@@ -88,10 +97,19 @@ def descargar(triple: str) -> Path:
         print(f"  ya estaba: {salida.name}")
         return salida
 
-    url = f"{BASE}/{carpeta}.zip"
-    print(f"  descargando {url}")
-    with urllib.request.urlopen(url, timeout=180) as r:
-        datos = r.read()
+    datos = None
+    for base in ORIGENES:
+        url = f"{base}/{carpeta}.zip"
+        print(f"  descargando {url}")
+        try:
+            peticion = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(peticion, timeout=180) as r:
+                datos = r.read()
+            break
+        except Exception as e:  # el siguiente origen tiene el mismo archivo
+            print(f"  fallo ({e}); se prueba el siguiente origen")
+    if datos is None:
+        raise SystemExit(f"no se pudo descargar {carpeta}.zip de ningun origen")
 
     with zipfile.ZipFile(io.BytesIO(datos)) as z:
         nombre = f"{carpeta}/rclone{sufijo}"

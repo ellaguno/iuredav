@@ -49,6 +49,10 @@ proceso se detiene antes de construir nada.
   cada 10 minutos.
 - La ruta de un aviso ya no se corta en un nombre con dos puntos
   («Plan: 2027.md»).
+- **Construcción**: `downloads.rclone.org` empezó a rechazar con 403 la
+  descarga de rclone con el User-Agent por omisión de Python. El script de
+  empaquetado se identifica con uno propio y, si aun así falla, descarga el
+  mismo archivo de las releases de GitHub de rclone.
 
 ## [0.8.2] — 2026-10-21
 
