@@ -98,7 +98,13 @@ pub async fn ejecutar(args: Args) -> Result<()> {
     let (rclone, mut avisos) = Rclone::arrancar(&binario).await?;
 
     rclone
-        .crear_remoto(&perfil.id, &perfil.url, &perfil.usuario, &password)
+        .crear_remoto(
+            &perfil.id,
+            &perfil.url,
+            &perfil.usuario,
+            &password,
+            iuredav_core::caps::vendor_rclone(&caps),
+        )
         .await
         .context("no se pudo configurar el remoto en rclone")?;
 

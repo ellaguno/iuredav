@@ -49,7 +49,14 @@ impl Preset {
             )
             .into(),
             sufijo_url: Some("webdav/".into()),
-            ruta_selftest: "General/.iuredav-selftest.txt".into(),
+            // SIN punto inicial: Iurefficient (>= 4.125.1) rechaza con 400 un nombre
+            // que no puede guardar tal cual, y uno que empieza con punto lo es. Con
+            // el punto, la fase de escritura concluia «no acepta PUT» y montaba en
+            // solo lectura; y antes de 4.125.1 el servidor lo guardaba como
+            // `iuredav-selftest.txt`, asi que cada diagnostico creaba un documento
+            // nuevo en vez de una version. Este nombre coincide con el que ya quedo
+            // en esos servidores: la siguiente sonda escribe una version de el.
+            ruta_selftest: "General/iuredav-selftest.txt".into(),
             carpeta_muestra: Some("General/".into()),
             nombre_volumen: "Iurefficient".into(),
             donde_gestionar: Some("Iurefficient".into()),
@@ -145,6 +152,16 @@ impl Default for Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// El archivo de prueba de Iurefficient no puede empezar con punto: el
+    /// servidor rechaza los nombres que no guarda tal cual.
+    #[test]
+    fn el_selftest_de_iurefficient_no_es_oculto() {
+        let r = Preset::iurefficient().ruta_selftest;
+        let hoja = r.rsplit('/').next().unwrap();
+        assert!(!hoja.starts_with('.'), "{r}");
+        assert!(!hoja.contains(['\\', ':', '*', '?', '"', '<', '>', '|']));
+    }
 
     #[test]
     fn completa_la_url_de_iurefficient() {

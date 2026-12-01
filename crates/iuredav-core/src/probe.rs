@@ -28,8 +28,9 @@ use crate::dav::{metodo, parse_multistatus, DavEntry};
 use crate::presets::Preset;
 
 const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8" ?>
-<D:propfind xmlns:D="DAV:"><D:prop>
+<D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns"><D:prop>
 <D:resourcetype/><D:getcontentlength/><D:getlastmodified/><D:getetag/>
+<oc:checksums/><oc:permissions/>
 </D:prop></D:propfind>"#;
 
 const LOCK_BODY: &str = r#"<?xml version="1.0" encoding="utf-8" ?>
@@ -186,6 +187,14 @@ impl Probe {
             }
         };
 
+        // El vocabulario de ownCloud (sumas de verificacion y permisos por carpeta)
+        // es lo que deja a rclone comprobar una subida por su contenido. Se pide en
+        // el mismo PROPFIND: un servidor que no lo conoce contesta 404 en esas
+        // propiedades y no pasa nada.
+        caps.real.vocabulario_owncloud = entradas
+            .iter()
+            .any(|e| e.oc_permissions.is_some() || e.checksum.is_some());
+
         let base_path = self.base.path().trim_end_matches('/').to_string();
         caps.real.raiz = entradas
             .iter()
@@ -200,6 +209,9 @@ impl Probe {
         let fichero = self.buscar_fichero(self.preset.carpeta_muestra()).await;
 
         if let Some(f) = &fichero {
+            if f.checksum.is_some() {
+                caps.real.vocabulario_owncloud = true;
+            }
             caps.real.etag = f.etag.is_some();
             caps.real.last_modified = f.last_modified.is_some();
             let (get, rangos) = self.probar_get(f).await;

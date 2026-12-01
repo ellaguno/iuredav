@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
 use crate::caps::OpcionesRclone;
-use crate::errors::{traducir, MensajeAmistoso};
+use crate::errors::{traducir, AgrupadorDeLog, FiltroDeRepetidos, MensajeAmistoso};
 
 /// Version de rclone que se empaqueta como sidecar. Fijada a proposito: el
 /// comportamiento de los flags de VFS cambia entre versiones y no queremos que la
@@ -97,12 +97,23 @@ impl Rclone {
             let gestionar = Arc::clone(&gestionar);
             tokio::spawn(async move {
                 let mut lineas = BufReader::new(stderr).lines();
-                while let Ok(Some(linea)) = lineas.next_line().await {
+                // Un error con pagina HTML ocupa varias lineas del log: se juntan
+                // antes de traducirlas, o el motivo del servidor se pierde.
+                let mut agrupador = AgrupadorDeLog::new();
+                // La cache de escritura reintenta una subida cada pocos segundos;
+                // sin esto el mismo aviso saldria una y otra vez.
+                let mut repetidos = FiltroDeRepetidos::new(Duration::from_secs(600));
+                'lectura: while let Ok(Some(linea)) = lineas.next_line().await {
                     debug!(target: "rclone", "{linea}");
-                    let nombre = gestionar.read().ok().and_then(|g| g.clone());
-                    if let Some(m) = traducir(&linea, nombre.as_deref()) {
-                        if tx.send(m).await.is_err() {
-                            break;
+                    for completa in agrupador.alimentar(&linea) {
+                        let nombre = gestionar.read().ok().and_then(|g| g.clone());
+                        if let Some(m) = traducir(&completa, nombre.as_deref()) {
+                            if !repetidos.dejar_pasar(&m) {
+                                continue;
+                            }
+                            if tx.send(m).await.is_err() {
+                                break 'lectura;
+                            }
                         }
                     }
                 }
@@ -178,6 +189,7 @@ impl Rclone {
         url: &str,
         usuario: &str,
         password: &str,
+        vendor: &str,
     ) -> Result<()> {
         self.llamar(
             "config/create",
@@ -186,7 +198,8 @@ impl Rclone {
                 "type": "webdav",
                 "parameters": {
                     "url": url,
-                    "vendor": "other",
+                    // Lo decide la sonda (`caps::vendor_rclone`), no una constante.
+                    "vendor": vendor,
                     "user": usuario,
                     "pass": password,
                 },

@@ -307,7 +307,7 @@ crea una versión nueva del documento.
 
 > **Ojo con `--escritura`:** como el servidor rechaza `DELETE`, la sonda **no
 > puede limpiar lo que crea**. Por eso escribe siempre en la misma ruta fija,
-> `General/.iuredav-selftest.txt`, de modo que repetir el diagnóstico genere
+> `General/iuredav-selftest.txt`, de modo que repetir el diagnóstico genere
 > versiones de un único documento en lugar de acumular ficheros huérfanos.
 
 La contraseña se pasa por `IUREDAV_PASS` a propósito: `argv` lo puede leer

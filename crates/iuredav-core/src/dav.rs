@@ -18,6 +18,10 @@ pub struct DavEntry {
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub content_length: Option<u64>,
+    /// `<oc:checksum>` (vocabulario de ownCloud): p. ej. `SHA1:… MD5:…`.
+    pub checksum: Option<String>,
+    /// `<oc:permissions>` (vocabulario de ownCloud): p. ej. `GC` en una carpeta.
+    pub oc_permissions: Option<String>,
 }
 
 impl DavEntry {
@@ -99,6 +103,8 @@ pub fn parse_multistatus(xml: &str) -> Result<Vec<DavEntry>> {
                         "getetag" => c.etag = Some(texto),
                         "getlastmodified" => c.last_modified = Some(texto),
                         "getcontentlength" => c.content_length = texto.parse().ok(),
+                        "checksum" => c.checksum = Some(texto),
+                        "permissions" => c.oc_permissions = Some(texto),
                         _ => {}
                     }
                 }
@@ -156,6 +162,23 @@ mod tests {
         assert_eq!(e[2].content_length, Some(24576));
         assert!(e[2].last_modified.is_some());
         assert!(e[2].etag.is_none(), "este servidor no da etag");
+    }
+
+    /// Respuesta de Iurefficient con el vocabulario de ownCloud: la carpeta trae
+    /// sus permisos y el archivo su suma de verificacion.
+    #[test]
+    fn lee_el_vocabulario_de_owncloud() {
+        let xml = r#"<?xml version='1.0' encoding='UTF-8'?>
+<D:multistatus xmlns:D="DAV:"><D:response xmlns:NS1="http://owncloud.org/ns"><D:href>/General/</D:href><D:propstat><D:prop><NS1:permissions>GC</NS1:permissions></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat><D:propstat><D:prop><NS1:checksums/></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response><D:response xmlns:NS1="http://owncloud.org/ns"><D:href>/General/Minuta%20%20junta.md</D:href><D:propstat><D:prop><NS1:checksums><NS1:checksum>SHA1:63bb MD5:916f</NS1:checksum></NS1:checksums><NS1:permissions>RW</NS1:permissions></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>"#;
+        let e = parse_multistatus(xml).unwrap();
+        assert_eq!(e[0].oc_permissions.as_deref(), Some("GC"));
+        assert_eq!(e[0].checksum, None, "un 404 vacio no es una suma");
+        assert_eq!(e[1].checksum.as_deref(), Some("SHA1:63bb MD5:916f"));
+        assert_eq!(
+            e[1].nombre(),
+            "Minuta  junta.md",
+            "el doble espacio se conserva"
+        );
     }
 
     /// Los nombres con acentos son justo los que rompieron la subida antes de que

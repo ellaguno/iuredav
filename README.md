@@ -302,7 +302,7 @@ save creates a new version of the document.
 
 > **Careful with `--escritura`:** since the server rejects `DELETE`, the probe
 > **can't clean up what it creates**. That's why it always writes to the same
-> fixed path, `General/.iuredav-selftest.txt`, so that repeating the diagnostic
+> fixed path, `General/iuredav-selftest.txt`, so that repeating the diagnostic
 > generates versions of a single document instead of piling up orphan files.
 
 The password is passed through `IUREDAV_PASS` on purpose: any other process on

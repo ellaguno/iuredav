@@ -436,9 +436,15 @@ async fn montar_perfil(
     ))?;
 
     rc.fijar_gestor(perfil.preset().donde_gestionar.clone());
-    rc.crear_remoto(&id, &perfil.url, &perfil.usuario, &password)
-        .await
-        .map_err(texto)?;
+    rc.crear_remoto(
+        &id,
+        &perfil.url,
+        &perfil.usuario,
+        &password,
+        iuredav_core::caps::vendor_rclone(&caps),
+    )
+    .await
+    .map_err(texto)?;
 
     let punto = perfil.punto_montaje.to_string_lossy().to_string();
     rc.montar(&id, &punto, &opciones).await.map_err(texto)?;

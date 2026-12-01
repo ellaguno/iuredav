@@ -104,7 +104,7 @@ const presets = [
   {
     id: "iurefficient", nombre: "Iurefficient",
     descripcion: L("Your cases and documents from an Iurefficient instance.", "Tus casos y documentos de una instancia de Iurefficient."),
-    sufijo_url: "webdav/", ruta_selftest: "General/.iuredav-selftest.txt", carpeta_muestra: "General/",
+    sufijo_url: "webdav/", ruta_selftest: "General/iuredav-selftest.txt", carpeta_muestra: "General/",
     nombre_volumen: "Iurefficient", donde_gestionar: "Iurefficient",
     pista_password: L("An app password: it starts with iurdav_.", "Una contraseña de aplicación: empieza por iurdav_."),
     ruta_credenciales: "dashboard/profile",

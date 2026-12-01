@@ -115,6 +115,11 @@ pub struct Real {
     pub locks: InformeLocks,
     /// Nombres de primer nivel encontrados (se espera `Casos` y `General`).
     pub raiz: Vec<String>,
+    /// El servidor contesta `oc:checksums` / `oc:permissions` (vocabulario de
+    /// ownCloud). `default` para leer las capacidades guardadas por versiones
+    /// anteriores, que no lo median.
+    #[serde(default)]
+    pub vocabulario_owncloud: bool,
 }
 
 impl Default for Real {
@@ -137,6 +142,7 @@ impl Default for Real {
                 cruza_procesos: None,
             },
             raiz: Vec::new(),
+            vocabulario_owncloud: false,
         }
     }
 }
@@ -459,6 +465,21 @@ impl OpcionesRclone {
     }
 }
 
+/// Dialecto WebDAV con el que rclone debe hablarle a este servidor.
+///
+/// Con `owncloud` rclone manda la fecha en `X-OC-Mtime` y comprueba cada subida
+/// por su suma de verificacion (`oc:checksums`); con `other` no puede saber si un
+/// archivo ya esta arriba salvo por nombre y tamano. Solo se usa si la sonda lo
+/// vio: forzarlo contra un servidor que no lo habla no aporta nada y es una
+/// suposicion. Iurefficient lo habla desde la v4.80.
+pub fn vendor_rclone(caps: &ServerCapabilities) -> &'static str {
+    if caps.real.vocabulario_owncloud {
+        "owncloud"
+    } else {
+        "other"
+    }
+}
+
 /// Traduce las capacidades medidas a opciones de rclone.
 ///
 /// Nada de esto esta escrito a mano en una constante: si manana el servidor
@@ -545,6 +566,28 @@ pub fn opciones_de_montaje(caps: &ServerCapabilities, opts: &MountOptions) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vendor_owncloud_solo_si_la_sonda_lo_vio() {
+        let mut c = ServerCapabilities::nuevo("https://ejemplo.test/webdav/");
+        assert_eq!(vendor_rclone(&c), "other");
+        c.real.vocabulario_owncloud = true;
+        assert_eq!(vendor_rclone(&c), "owncloud");
+    }
+
+    /// Unas capacidades guardadas por una version que no media el vocabulario se
+    /// siguen leyendo, y se leen como «no lo habla».
+    #[test]
+    fn capacidades_antiguas_sin_el_campo() {
+        let c = ServerCapabilities::nuevo("https://ejemplo.test/webdav/");
+        let mut v = serde_json::to_value(&c).unwrap();
+        v["real"]
+            .as_object_mut()
+            .unwrap()
+            .remove("vocabulario_owncloud");
+        let leida: ServerCapabilities = serde_json::from_value(v).unwrap();
+        assert!(!leida.real.vocabulario_owncloud);
+    }
 
     /// Reproduce el servidor de Iurefficient tal y como se midio contra INST-002:
     /// anuncia todo, cumple casi nada.
