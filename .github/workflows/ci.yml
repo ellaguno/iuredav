@@ -123,7 +123,7 @@ jobs:
           # Apple Silicon porque los Intel de GitHub estan siendo retirados y
           # llevan horas sin arrancar.
           - nombre: macOS (Intel y Apple Silicon)
-            os: macos-14
+            os: macos-15
             triple: universal-apple-darwin
             targets: aarch64-apple-darwin,x86_64-apple-darwin
           - nombre: Windows x86_64
