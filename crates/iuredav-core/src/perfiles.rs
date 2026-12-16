@@ -48,6 +48,34 @@ impl Perfil {
     pub fn preset(&self) -> Preset {
         Preset::por_id(&self.preset)
     }
+
+    /// ¿Es una conexion con la cuenta `correo` de la instancia `dominio` (`host[:puerto]`)?
+    pub fn es_de(&self, dominio: &str, correo: &str) -> bool {
+        iurefficient_connect::account::normalize_host(&self.url).is_ok_and(|h| h == dominio)
+            && self.usuario.trim().eq_ignore_ascii_case(correo.trim())
+    }
+}
+
+/// `true` si ya hay otro perfil con este `id` que apunta a otro servidor o usuario: guardar
+/// la conexion nueva lo reemplazaria sin avisar (dos instancias de Iurefficient se llaman
+/// igual por omision).
+pub fn id_ocupado(perfiles: &[Perfil], id: &str, url: &str, usuario: &str) -> bool {
+    perfiles.iter().any(|p| {
+        p.id == id
+            && (p.url.trim_end_matches('/') != url.trim_end_matches('/') || p.usuario != usuario)
+    })
+}
+
+/// `base` si nadie lo usa; si no, `base-2`, `base-3`… (con tope).
+pub fn id_libre(perfiles: &[Perfil], base: &str) -> String {
+    let libre = |id: &str| !perfiles.iter().any(|p| p.id == id);
+    if libre(base) {
+        return base.to_string();
+    }
+    (2..1000)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| libre(id))
+        .unwrap_or_else(|| format!("{base}-{}", std::process::id()))
 }
 
 fn preset_por_defecto() -> String {
@@ -273,6 +301,52 @@ mod tests {
         assert_eq!(p.url, "https://a.test/webdav/");
         let p = Perfil::nuevo("x", "https://a.test/webdav/", "u@e.c");
         assert_eq!(p.url, "https://a.test/webdav/");
+    }
+
+    #[test]
+    fn dos_instancias_no_comparten_id() {
+        let a = Perfil::nuevo(
+            "iurefficient",
+            "https://2.ds.iurefficient.com/webdav/",
+            "ana@d.mx",
+        );
+        let todos = vec![a];
+        // La misma conexion vuelve a guardarse: no choca.
+        assert!(!id_ocupado(
+            &todos,
+            "iurefficient",
+            "https://2.ds.iurefficient.com/webdav",
+            "ana@d.mx"
+        ));
+        // Otra instancia con el mismo nombre: choca.
+        assert!(id_ocupado(
+            &todos,
+            "iurefficient",
+            "https://5.ds.iurefficient.com/webdav/",
+            "ana@d.mx"
+        ));
+        assert!(id_ocupado(
+            &todos,
+            "iurefficient",
+            "https://2.ds.iurefficient.com/webdav/",
+            "otro@d.mx"
+        ));
+        assert!(!id_ocupado(
+            &todos,
+            "otra",
+            "https://5.ds.iurefficient.com/webdav/",
+            "ana@d.mx"
+        ));
+        assert_eq!(id_libre(&todos, "iurefficient"), "iurefficient-2");
+        assert_eq!(id_libre(&todos, "nueva"), "nueva");
+    }
+
+    #[test]
+    fn un_perfil_sabe_de_que_cuenta_es() {
+        let p = Perfil::nuevo("x", "https://5.DS.iurefficient.com/webdav/", " Ana@d.mx ");
+        assert!(p.es_de("5.ds.iurefficient.com", "ana@d.mx"));
+        assert!(!p.es_de("2.ds.iurefficient.com", "ana@d.mx"));
+        assert!(!p.es_de("5.ds.iurefficient.com", "otro@d.mx"));
     }
 
     #[test]

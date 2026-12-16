@@ -82,11 +82,12 @@ pub async fn iniciar_sesion(
     };
 
     // La sesion (cookies de acceso, refresco y CSRF) ya la guardo el conector en el
-    // llavero compartido con IureTranscribe, iureditor e IureOCR al iniciar sesion
-    // (`Session::login` / `verify_totp` llaman a `push_shared`). Aqui solo se anota
-    // la cuenta activa para que las demas arranquen ya conectadas sin volver a
-    // pedir dominio ni correo.
-    let _ = iurefficient_connect::account::set_active(&cuenta, "IureDav");
+    // llavero compartido con las demas apps al iniciar sesion (`Session::login` /
+    // `verify_totp` llaman a `push_shared`). Aqui solo se registra la cuenta para que
+    // las demas la ofrezcan sin volver a pedir dominio ni correo. No cambia la
+    // predeterminada: conectar una unidad de otra instancia no mueve a IureDesk ni a
+    // IureTranscribe de la suya (la primera cuenta si queda como predeterminada).
+    let _ = iurefficient_connect::registry::add(&cuenta, "IureDav");
 
     // Si otra app ya creo una contrasena de aplicacion para esta cuenta, se reutiliza.
     if let Ok(Some(existente)) = secrets::leer(&cuenta, secrets::Kind::WebDav) {
@@ -125,6 +126,56 @@ pub fn cuenta_activa() -> Option<(String, String)> {
     iurefficient_connect::account::active().map(|a| (a.domain, a.email))
 }
 
+/// Una cuenta de Iurefficient registrada en este equipo (por cualquier app de la suite).
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CuentaRegistrada {
+    /// `host[:puerto]` de la instancia.
+    pub dominio: String,
+    pub correo: String,
+    /// Alias que eligio el usuario; vacio = se muestra el dominio.
+    pub alias: String,
+    /// `#rrggbb`.
+    pub color: Option<String>,
+    pub predeterminada: bool,
+    /// Id de la conexion de IureDav que ya la usa, si hay una.
+    pub perfil: Option<String>,
+}
+
+/// Las cuentas del registro de la suite, la predeterminada primero, con la conexion de
+/// IureDav que ya usa cada una.
+pub fn cuentas_registradas() -> Vec<CuentaRegistrada> {
+    let perfiles = crate::perfiles::cargar().unwrap_or_default();
+    cuentas_de(&iurefficient_connect::registry::load(), &perfiles)
+}
+
+fn cuentas_de(
+    reg: &iurefficient_connect::registry::Registry,
+    perfiles: &[crate::perfiles::Perfil],
+) -> Vec<CuentaRegistrada> {
+    let mut v: Vec<CuentaRegistrada> = reg
+        .accounts
+        .iter()
+        .filter_map(|e| {
+            let acc = e.account().ok()?;
+            Some(CuentaRegistrada {
+                dominio: e.domain.clone(),
+                correo: e.email.clone(),
+                alias: e.alias.clone(),
+                color: e.color.clone(),
+                predeterminada: reg.is_default(&acc),
+                perfil: perfiles
+                    .iter()
+                    .find(|p| p.es_de(&e.domain, &e.email))
+                    .map(|p| p.id.clone()),
+            })
+        })
+        .collect();
+    // Orden estable: la predeterminada primero, el resto como se registraron.
+    v.sort_by_key(|c| !c.predeterminada);
+    v
+}
+
 /// Acceso obtenido de la sesion que otra app de la suite (IureDesk, IureTranscribe,
 /// iureditor, IureOCR) dejo en este equipo, sin pedir la contrasena de la cuenta.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -143,16 +194,26 @@ pub struct SesionCompartida {
 /// Tiempo maximo para retomar la sesion compartida (renovar + `me`).
 const ESPERA_SESION: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// Contrasena de aplicacion WebDAV a partir de la cuenta activa de la suite.
+/// Contrasena de aplicacion WebDAV a partir de una cuenta registrada de la suite:
+/// `cuenta = Some((dominio, correo))`, o la predeterminada con `None`.
 ///
 /// Si el llavero ya tiene una para esa cuenta, se usa. Si no, se retoma la sesion
 /// compartida (cookies del llavero) y se crea una a nombre de este equipo. `Ok(None)`
-/// si ninguna app inicio sesion o su sesion ya no vale: hay que pedir la contrasena.
-pub async fn sesion_compartida() -> Result<Option<SesionCompartida>> {
-    let Some(activa) = iurefficient_connect::account::active() else {
-        return Ok(None);
+/// si ninguna app inicio sesion con ella o su sesion ya no vale: hay que pedir la
+/// contrasena.
+pub async fn sesion_compartida(cuenta: Option<(&str, &str)>) -> Result<Option<SesionCompartida>> {
+    let reg = iurefficient_connect::registry::load();
+    let cuenta = match cuenta {
+        Some((dominio, correo)) => Account::new(dominio, correo)?,
+        None => match reg.default_account() {
+            Some(a) => a,
+            None => return Ok(None),
+        },
     };
-    let cuenta = activa.account()?;
+    let app = reg
+        .get(&cuenta)
+        .map(|e| e.added_by.clone())
+        .unwrap_or_default();
     let guardada = secrets::leer(&cuenta, secrets::Kind::WebDav)
         .ok()
         .flatten()
@@ -185,9 +246,9 @@ pub async fn sesion_compartida() -> Result<Option<SesionCompartida>> {
         (None, None) => return Ok(None),
     };
     Ok(Some(SesionCompartida {
-        dominio: activa.domain,
-        correo: activa.email,
-        app: activa.app,
+        dominio: cuenta.host(),
+        correo: cuenta.email.clone(),
+        app,
         password_app,
         nombre,
         reutilizada,
@@ -209,6 +270,50 @@ fn nombre_de(u: &iurefficient_connect::rest::User) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cuentas_con_su_conexion() {
+        use iurefficient_connect::registry::{DefaultKey, Entry, Registry};
+        let e = |d: &str| Entry {
+            domain: d.into(),
+            email: "ana@d.mx".into(),
+            alias: String::new(),
+            color: None,
+            added_by: "IureDesk".into(),
+            added_at: 0,
+        };
+        let reg = Registry {
+            version: 1,
+            default: Some(DefaultKey {
+                domain: "5.ds.iurefficient.com".into(),
+                email: "ana@d.mx".into(),
+            }),
+            accounts: vec![
+                e("2.ds.iurefficient.com"),
+                e("5.ds.iurefficient.com"),
+                e("7.ds.iurefficient.com"),
+            ],
+            updated_at: 1,
+        };
+        let perfiles = vec![crate::perfiles::Perfil::nuevo(
+            "iurefficient",
+            "https://2.ds.iurefficient.com/webdav/",
+            "ana@d.mx",
+        )];
+        let v = cuentas_de(&reg, &perfiles);
+        let dominios: Vec<_> = v.iter().map(|c| c.dominio.as_str()).collect();
+        assert_eq!(
+            dominios,
+            [
+                "5.ds.iurefficient.com",
+                "2.ds.iurefficient.com",
+                "7.ds.iurefficient.com"
+            ]
+        );
+        assert!(v[0].predeterminada && !v[1].predeterminada);
+        assert_eq!(v[1].perfil.as_deref(), Some("iurefficient"));
+        assert_eq!(v[0].perfil, None);
+    }
 
     #[test]
     fn la_etiqueta_nombra_a_iuredav() {

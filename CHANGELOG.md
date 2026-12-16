@@ -18,6 +18,29 @@ proceso se detiene antes de construir nada.
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Varias instancias de Iurefficient.** «Nueva conexión» ofrece las cuentas de
+  Iurefficient registradas en el equipo por cualquier app de la suite (la
+  predeterminada primero, marcando las que ya tienen conexión) y «Otra instancia…».
+  Elegir una retoma su sesión del llavero sin pedir la contraseña, como antes con la
+  única cuenta activa. Con varias instancias, el nombre propuesto dice cuál es
+  («Iurefficient 5.ds» o el alias de la cuenta). Conector `iurefficient-connect`
+  0.11.0 (registro de cuentas).
+
+### Cambiado
+
+- Iniciar sesión desde IureDav registra la cuenta sin hacerla la predeterminada de
+  la suite: conectar una unidad de otra instancia no cambia la de IureDesk ni la de
+  IureTranscribe.
+
+### Corregido
+
+- Una conexión nueva con el mismo nombre que otra (dos instancias de Iurefficient
+  se llamaban «Iurefficient») reemplazaba a la primera sin avisar. Ahora recibe un
+  identificador libre y, si aun así coincide con otra conexión de otro servidor o
+  usuario, guardar se niega con un mensaje.
+
 ## [0.9.1] — 2026-12-01
 
 ### Añadido

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Capacidades, Preset, api } from "../api";
+import { Capacidades, Conexion, CuentaRegistrada, Preset, api } from "../api";
 import PanelCapacidades from "./PanelCapacidades";
 import { t, useIdioma } from "../i18n";
 
@@ -34,6 +34,30 @@ function urlCredenciales(preset: Preset | undefined, escrito: string): string | 
   }
 }
 
+/** Valor del selector de cuenta para «Otra instancia…». */
+const OTRA = "";
+const clave = (c: CuentaRegistrada) => `${c.dominio}|${c.correo}`;
+
+/** `5.ds.iurefficient.com` → `5.ds`: lo que distingue a una instancia de otra. */
+const corto = (dominio: string) => dominio.replace(/\.iurefficient\.com$/i, "");
+
+/**
+ * Nombre de la conexión para una cuenta: con varias instancias, «Iurefficient» a secas
+ * no dice cuál es (y dos conexiones con el mismo nombre se pisarían).
+ */
+function nombreSugerido(c: CuentaRegistrada, todas: CuentaRegistrada[]): string {
+  if (c.alias.trim()) return `Iurefficient ${c.alias.trim()}`;
+  return todas.length > 1 ? `Iurefficient ${corto(c.dominio)}` : "Iurefficient";
+}
+
+/** `base` si ninguna conexión lo usa; si no, `base-2`, `base-3`… */
+function idLibre(base: string, existentes: Conexion[]): string {
+  const usado = (id: string) => existentes.some((c) => c.id === id);
+  if (!usado(base)) return base;
+  for (let n = 2; n < 1000; n++) if (!usado(`${base}-${n}`)) return `${base}-${n}`;
+  return `${base}-${Date.now()}`;
+}
+
 export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
   const idioma = useIdioma();
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -60,7 +84,14 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
 
-  const id = aId(nombre);
+  // Cuentas de Iurefficient registradas en el equipo y conexiones que ya existen.
+  const [cuentas, setCuentas] = useState<CuentaRegistrada[]>([]);
+  const [elegida, setElegida] = useState(OTRA);
+  const [existentes, setExistentes] = useState<Conexion[]>([]);
+  // Cada elección de cuenta invalida la búsqueda de sesión de la anterior.
+  const turno = useRef(0);
+
+  const id = idLibre(aId(nombre), existentes);
   useEffect(() => {
     api.puntoSugerido(id).then(setPunto).catch(() => {});
   }, [id]);
@@ -71,34 +102,58 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
   }, [idioma]);
 
   useEffect(() => {
-    // Si otra app de Iurefficient (IureDesk, IureTranscribe, iureditor, IureOCR) ya
-    // inició sesión en este equipo, se parte de esa instancia y correo y, si su sesión
-    // sigue viva en el llavero, se obtiene el acceso sin pedir la contraseña.
-    let vivo = true;
-    api.cuentaActiva().then((c) => {
-      if (!c || !vivo) return;
-      setUrl((u) => u || c.dominio);
-      setUsuario((v) => v || c.correo);
-      setBuscando(true);
-      return api.sesionCompartida().then((s) => {
-        if (!s || !vivo) return;
-        setUrl(s.dominio);
-        setUsuario(s.correo);
-        setPassword(s.passwordApp);
-        setConectado(
-          (s.app ? t("form.compartida", { app: s.app }) : t("form.compartidaSinApp")) +
-            (s.nombre ? t("form.sesionComo", { nombre: s.nombre }) : "") +
-            (s.reutilizada ? t("form.reutilizada") : t("form.creada")),
-        );
-        void probar(s.dominio, s.correo, s.passwordApp);
-      });
-    }).catch((e) => {
-      if (vivo) setAviso(t("form.compartidaError", { error: String(e) }));
-    }).finally(() => {
-      if (vivo) setBuscando(false);
-    });
-    return () => { vivo = false; };
+    // Las cuentas con las que cualquier app de Iurefficient (IureDesk, IureTranscribe,
+    // iureditor, IureOCR) ya inició sesión en este equipo. Se propone la primera que aún
+    // no tiene conexión (la predeterminada va primero) y, si su sesión sigue viva en el
+    // llavero, se obtiene el acceso sin pedir la contraseña.
+    api.listar().then(setExistentes).catch(() => {});
+    api.cuentasIurefficient().then((cs) => {
+      setCuentas(cs);
+      const inicial = cs.find((c) => !c.perfil);
+      if (inicial) elegir(inicial, cs);
+    }).catch(() => {});
+    return () => { turno.current++; };
   }, []);
+
+  /** Elige una cuenta registrada (o `null`: otra instancia, a mano). */
+  function elegir(c: CuentaRegistrada | null, todas: CuentaRegistrada[] = cuentas) {
+    const n = ++turno.current;
+    setPassword("");
+    setPassCuenta("");
+    setTotpToken(null);
+    setTotpCode("");
+    setConectado(null);
+    setAviso(null);
+    setCaps(null);
+    setError(null);
+    setBuscando(false);
+    if (!c) {
+      setElegida(OTRA);
+      setUrl("");
+      setUsuario("");
+      setNombre("Iurefficient");
+      return;
+    }
+    setElegida(clave(c));
+    setUrl(c.dominio);
+    setUsuario(c.correo);
+    setNombre(nombreSugerido(c, todas));
+    setBuscando(true);
+    api.sesionCompartida(c.dominio, c.correo).then((s) => {
+      if (!s || n !== turno.current) return;
+      setPassword(s.passwordApp);
+      setConectado(
+        (s.app ? t("form.compartida", { app: s.app }) : t("form.compartidaSinApp")) +
+          (s.nombre ? t("form.sesionComo", { nombre: s.nombre }) : "") +
+          (s.reutilizada ? t("form.reutilizada") : t("form.creada")),
+      );
+      void probar(s.dominio, s.correo, s.passwordApp);
+    }).catch((e) => {
+      if (n === turno.current) setAviso(t("form.compartidaError", { error: String(e) }));
+    }).finally(() => {
+      if (n === turno.current) setBuscando(false);
+    });
+  }
 
   const preset = presets.find((p) => p.id === presetId);
   const credenciales = urlCredenciales(preset, url);
@@ -190,6 +245,27 @@ export default function FormularioConexion({ onGuardado, onCancelar }: Props) {
             </select>
             {preset && <div className="pista">{preset.descripcion}</div>}
           </div>
+
+          {presetId === "iurefficient" && cuentas.length > 0 && (
+            <div className="campo">
+              <label htmlFor="cuentaIure">{t("form.cuentaIure")}</label>
+              <select
+                id="cuentaIure"
+                value={elegida}
+                onChange={(e) => elegir(cuentas.find((c) => clave(c) === e.target.value) ?? null)}
+              >
+                {cuentas.map((c) => (
+                  <option key={clave(c)} value={clave(c)}>
+                    {(c.alias || c.dominio) + " — " + c.correo +
+                      (c.predeterminada ? t("form.cuentaIure.predeterminada") : "") +
+                      (c.perfil ? t("form.cuentaIure.conectada") : "")}
+                  </option>
+                ))}
+                <option value={OTRA}>{t("form.cuentaIure.otra")}</option>
+              </select>
+              <div className="pista">{t("form.cuentaIure.pista")}</div>
+            </div>
+          )}
 
           <div className="campo">
             <label htmlFor="nombre">{t("form.nombre")}</label>

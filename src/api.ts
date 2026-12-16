@@ -135,6 +135,17 @@ export interface SesionCompartida {
   reutilizada: boolean;
 }
 
+/** Una cuenta de Iurefficient registrada en este equipo por cualquier app de la suite. */
+export interface CuentaRegistrada {
+  dominio: string;
+  correo: string;
+  alias: string;
+  color: string | null;
+  predeterminada: boolean;
+  /** Id de la conexión de IureDav que ya la usa, si hay una. */
+  perfil: string | null;
+}
+
 export const api = {
   listar: () => invoke<Conexion[]>("listar_conexiones"),
 
@@ -154,7 +165,11 @@ export const api = {
    * IureTranscribe…) ya inició sesión en este equipo: reutiliza la contraseña de
    * aplicación del llavero o crea una con la sesión compartida. `null` si no hay.
    */
-  sesionCompartida: () => invoke<SesionCompartida | null>("sesion_compartida"),
+  sesionCompartida: (dominio?: string, correo?: string) =>
+    invoke<SesionCompartida | null>("sesion_compartida", { dominio: dominio ?? null, correo: correo ?? null }),
+
+  /** Cuentas de Iurefficient registradas en este equipo (la predeterminada primero). */
+  cuentasIurefficient: () => invoke<CuentaRegistrada[]>("cuentas_iurefficient"),
 
   probar: (url: string, usuario: string, password: string, escritura: boolean, preset: string) =>
     invoke<Capacidades>("probar", { url, usuario, password, escritura, preset }),

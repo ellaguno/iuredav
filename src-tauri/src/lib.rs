@@ -167,8 +167,19 @@ async fn guardar_conexion(datos: DatosConexion) -> Resp<()> {
     let tipo = Preset::por_id(&datos.preset);
     let url = tipo.normalizar_url(&datos.url);
 
-    let mut p = perfiles::buscar(&datos.id)
-        .map_err(texto)?
+    // Una conexion nueva con el nombre de otra (dos instancias de Iurefficient se llaman
+    // igual por omision) la reemplazaria sin avisar.
+    let todos = perfiles::cargar().map_err(texto)?;
+    if perfiles::id_ocupado(&todos, &datos.id, &url, &datos.usuario) {
+        return Err(tr!(
+            "There's already a connection called «{}» to another server or user. Choose another name.",
+            "Ya hay una conexion llamada «{}» con otro servidor o usuario. Elige otro nombre.",
+            datos.nombre
+        ));
+    }
+    let mut p = todos
+        .into_iter()
+        .find(|p| p.id == datos.id)
         .unwrap_or_else(|| Perfil::con_preset(&datos.id, &url, &datos.usuario, &tipo));
     p.nombre = datos.nombre;
     p.preset = tipo.id.clone();
@@ -210,11 +221,25 @@ fn cuenta_activa() -> Option<CuentaActiva> {
     iuredav_core::cuenta::cuenta_activa().map(|(dominio, correo)| CuentaActiva { dominio, correo })
 }
 
-/// Acceso WebDAV sin pedir contrasena si otra app de la suite (IureDesk,
-/// IureTranscribe…) ya inicio sesion en este equipo; `None` si hay que pedirla.
+/// Acceso WebDAV sin pedir contrasena si alguna app de la suite (IureDesk,
+/// IureTranscribe…) ya inicio sesion con esa cuenta en este equipo (sin dominio ni
+/// correo: la predeterminada); `None` si hay que pedirla.
 #[tauri::command]
-async fn sesion_compartida() -> Resp<Option<iuredav_core::cuenta::SesionCompartida>> {
-    iuredav_core::cuenta::sesion_compartida().await.map_err(texto)
+async fn sesion_compartida(
+    dominio: Option<String>,
+    correo: Option<String>,
+) -> Resp<Option<iuredav_core::cuenta::SesionCompartida>> {
+    let cuenta = dominio.as_deref().zip(correo.as_deref());
+    iuredav_core::cuenta::sesion_compartida(cuenta)
+        .await
+        .map_err(texto)
+}
+
+/// Las cuentas de Iurefficient registradas en este equipo (la predeterminada primero),
+/// con la conexion de IureDav que ya usa cada una.
+#[tauri::command]
+fn cuentas_iurefficient() -> Vec<iuredav_core::cuenta::CuentaRegistrada> {
+    iuredav_core::cuenta::cuentas_registradas()
 }
 
 #[derive(Serialize)]
@@ -1119,6 +1144,7 @@ pub fn run() {
             iniciar_sesion,
             cuenta_activa,
             sesion_compartida,
+            cuentas_iurefficient,
             olvidar_conexion,
             montar,
             desmontar,
