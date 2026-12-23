@@ -549,6 +549,10 @@ En concreto, IureDav se conecta solo a:
 No recoge telemetría ni estadísticas de uso. Las credenciales se guardan en el
 llavero del sistema operativo, nunca en ficheros de configuración.
 
+## Apoya este proyecto
+
+☕ Si este proyecto te sirve, puedes apoyarlo: [cómprame un café](https://buymeacoffee.com/ellaguno).
+
 ## Licencia
 
 Apache License 2.0 — ver [LICENSE](LICENSE).
